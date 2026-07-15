@@ -1,0 +1,58 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: idle
+      POSTGRES_PASSWORD: idle
+      POSTGRES_DB: idle_rpg
+    ports: ["5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U idle -d idle_rpg"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  pgbouncer:
+    image: edoburu/pgbouncer:1.23.1
+    environment:
+      DB_HOST: postgres
+      DB_USER: idle
+      DB_PASSWORD: idle
+      DB_NAME: idle_rpg
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: 2000
+      DEFAULT_POOL_SIZE: 50
+    ports: ["6432:5432"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "allkeys-lru"]
+    ports: ["6379:6379"]
+    volumes:
+      - redisdata:/data
+
+  bot:
+    build: .
+    command: python -m src.main
+    env_file: .env
+    depends_on: [pgbouncer, redis]
+    restart: unless-stopped
+
+  worker-idle:
+    build: .
+    command: python -m src.workers.idle_tick
+    env_file: .env
+    depends_on: [pgbouncer, redis]
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:
